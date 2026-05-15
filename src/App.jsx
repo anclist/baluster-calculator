@@ -1,0 +1,393 @@
+import { useState, useMemo } from "react";
+
+const BALUSTER_DIAMETER = 0.75;
+const CENTER_SPACING = 4;
+const MAX_CLEAR_GAP = 4;
+const MIN_BORDER = 1.5;
+const MAX_BORDER = 3.5;
+const IDEAL_BORDER = (MIN_BORDER + MAX_BORDER) / 2; // 2.5"
+
+function parseFractional(input) {
+  if (!input || !input.trim()) return NaN;
+  const str = input.trim();
+  if (/^[\d.]+$/.test(str)) return parseFloat(str);
+  const mixed = str.match(/^(\d+(?:\.\d+)?)\s*[-+\s]\s*(\d+)\s*\/\s*(\d+)$/);
+  if (mixed) return parseFloat(mixed[1]) + parseFloat(mixed[2]) / parseFloat(mixed[3]);
+  const frac = str.match(/^(\d+)\s*\/\s*(\d+)$/);
+  if (frac) return parseFloat(frac[1]) / parseFloat(frac[2]);
+  return NaN;
+}
+
+function toFractionString(val) {
+  const denominators = [2, 4, 8, 16, 32];
+  const whole = Math.floor(val);
+  const decimal = val - whole;
+  if (Math.abs(decimal) < 0.0001) return `${whole}"`;
+  for (const d of denominators) {
+    const num = Math.round(decimal * d);
+    if (Math.abs(num / d - decimal) < 0.0005) {
+      const gcd = (a, b) => b === 0 ? a : gcd(b, a % b);
+      const g = gcd(num, d);
+      const n = num / g, den = d / g;
+      return whole > 0 ? `${whole} ${n}/${den}"` : `${n}/${den}"`;
+    }
+  }
+  return `${val.toFixed(3)}"`;
+}
+
+function inchesToFeetInches(val) {
+  const ft = Math.floor(val / 12);
+  const inches = val % 12;
+  const inStr = toFractionString(inches);
+  return ft > 0 ? `${ft}' ${inStr}` : inStr;
+}
+
+// Calculate border margin for N balusters
+function borderForN(length, n) {
+  const usedSpan = (n - 1) * CENTER_SPACING;
+  return (length - usedSpan) / 2;
+}
+
+// Score how close a border is to the ideal (lower = better)
+function balanceScore(border) {
+  return Math.abs(border - IDEAL_BORDER);
+}
+
+function calcResult(length) {
+  if (length < BALUSTER_DIAMETER) return { error: "Span is too short." };
+
+  const maxN = Math.floor((length - BALUSTER_DIAMETER) / CENTER_SPACING) + 1;
+  if (maxN < 1) return { error: "Span is too short for even one baluster." };
+
+  // Gather candidates: maxN and maxN-1 (dropping one)
+  const candidates = [maxN];
+  if (maxN > 1) candidates.push(maxN - 1);
+
+  // Find the best valid candidate (border within min/max)
+  // If none are valid, pick the one closest to ideal
+  let best = null;
+  let bestScore = Infinity;
+  let dropped = false;
+
+  for (const n of candidates) {
+    const border = borderForN(length, n);
+    const inRange = border >= MIN_BORDER && border <= MAX_BORDER;
+    const score = balanceScore(border);
+
+    if (inRange && score < bestScore) {
+      best = n;
+      bestScore = score;
+      dropped = n < maxN;
+    }
+  }
+
+  // If no candidate was in range, fall back to whichever is closest to ideal
+  if (best === null) {
+    for (const n of candidates) {
+      const score = balanceScore(borderForN(length, n));
+      if (score < bestScore) {
+        best = n;
+        bestScore = score;
+        dropped = n < maxN;
+      }
+    }
+  }
+
+  const totalBalusters = best;
+  const borderDistance = borderForN(length, totalBalusters);
+  const clearGap = CENTER_SPACING - BALUSTER_DIAMETER;
+  const passesCode = clearGap <= MAX_CLEAR_GAP && borderDistance >= BALUSTER_DIAMETER / 2;
+
+  // Warning flags
+  const borderTooTight = borderDistance < MIN_BORDER;
+  const borderTooWide = borderDistance > MAX_BORDER;
+
+  const positions = Array.from({ length: totalBalusters }, (_, i) =>
+    borderDistance + i * CENTER_SPACING
+  );
+
+  return {
+    totalBalusters,
+    borderDistance,
+    clearGap,
+    passesCode,
+    positions,
+    length,
+    dropped,
+    borderTooTight,
+    borderTooWide,
+    maxN,
+  };
+}
+
+export default function BalusterCalculator() {
+  const [rawInput, setRawInput] = useState("");
+
+  const parsed = useMemo(() => parseFractional(rawInput), [rawInput]);
+  const isValidInput = !isNaN(parsed) && parsed > 0;
+  const result = useMemo(() => isValidInput ? calcResult(parsed) : null, [parsed, isValidInput]);
+
+  const inputBorderColor = rawInput
+    ? isValidInput ? "#8B6914" : "#8a3a3a"
+    : "#8B6914";
+
+  return (
+    <div style={{ minHeight: "100vh", background: "#1a1208", fontFamily: "'Georgia', serif", color: "#f5e6c8", overflowX: "hidden" }}>
+
+      {/* Header */}
+      <div style={{
+        background: "linear-gradient(135deg, #2c1a06 0%, #3d2510 50%, #2c1a06 100%)",
+        borderBottom: "3px solid #8B6914",
+        padding: "32px 24px 24px",
+        textAlign: "center",
+        position: "relative",
+        overflow: "hidden",
+      }}>
+        <div style={{ position: "absolute", inset: 0, backgroundImage: "repeating-linear-gradient(45deg, transparent, transparent 10px, rgba(139,105,20,0.04) 10px, rgba(139,105,20,0.04) 20px)" }} />
+        <div style={{ fontSize: "11px", letterSpacing: "6px", color: "#8B6914", marginBottom: "8px", textTransform: "uppercase" }}>Deck & Railing</div>
+        <h1 style={{ margin: 0, fontSize: "clamp(24px, 6vw, 38px)", fontWeight: "normal", color: "#f5e6c8", letterSpacing: "2px", lineHeight: 1.1 }}>
+          Baluster Spacing
+          <span style={{ color: "#c9941a", display: "block", fontSize: "0.65em", letterSpacing: "4px", marginTop: "4px" }}>CALCULATOR</span>
+        </h1>
+        <div style={{ width: "60px", height: "2px", background: "#8B6914", margin: "16px auto 0" }} />
+      </div>
+
+      <div style={{ maxWidth: "520px", margin: "0 auto", padding: "32px 20px" }}>
+
+        {/* Specs badges */}
+        <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap", marginBottom: "32px" }}>
+          {[
+            { label: "Baluster Ø", value: '¾"' },
+            { label: "Centre–Centre", value: '4" fixed' },
+            { label: "Border Range", value: '1½"–3½"' },
+          ].map(s => (
+            <div key={s.label} style={{ background: "rgba(139,105,20,0.15)", border: "1px solid rgba(139,105,20,0.4)", borderRadius: "6px", padding: "8px 16px", textAlign: "center", minWidth: "90px" }}>
+              <div style={{ fontSize: "16px", fontWeight: "bold", color: "#c9941a" }}>{s.value}</div>
+              <div style={{ fontSize: "10px", letterSpacing: "2px", color: "#8B8070", textTransform: "uppercase", marginTop: "2px" }}>{s.label}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* Input */}
+        <div style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(139,105,20,0.3)", borderRadius: "12px", padding: "24px", marginBottom: "24px" }}>
+          <label style={{ display: "block", fontSize: "11px", letterSpacing: "3px", color: "#8B6914", textTransform: "uppercase", marginBottom: "12px" }}>
+            Total Rail Length (inches)
+          </label>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={rawInput}
+            onChange={e => setRawInput(e.target.value)}
+            placeholder='e.g. 33 1/2 or 96'
+            style={{
+              width: "100%",
+              background: "rgba(0,0,0,0.4)",
+              border: `2px solid ${inputBorderColor}`,
+              borderRadius: "8px",
+              color: "#f5e6c8",
+              fontSize: "28px",
+              padding: "14px 16px",
+              outline: "none",
+              fontFamily: "'Georgia', serif",
+              boxSizing: "border-box",
+              textAlign: "center",
+              letterSpacing: "2px",
+              transition: "border-color 0.2s",
+            }}
+          />
+          <div style={{ textAlign: "center", marginTop: "10px", minHeight: "20px" }}>
+            {rawInput && isValidInput && (
+              <span style={{ color: "#8B8070", fontSize: "13px" }}>
+                = <strong style={{ color: "#c9941a" }}>{parsed.toFixed(4)}"</strong>
+                &nbsp;({inchesToFeetInches(parsed)})
+              </span>
+            )}
+            {rawInput && !isValidInput && (
+              <span style={{ color: "#e07070", fontSize: "12px" }}>
+                ⚠ Try: 33 1/2 · 33-1/2 · 3/4 · 96 · 47.5
+              </span>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "center", marginTop: "14px" }}>
+            {["33 1/2", "47 3/4", "96", "120 1/8"].map(ex => (
+              <button key={ex} onClick={() => setRawInput(ex)} style={{
+                background: "rgba(139,105,20,0.15)",
+                border: "1px solid rgba(139,105,20,0.35)",
+                borderRadius: "20px",
+                color: "#c9941a",
+                fontSize: "12px",
+                padding: "4px 12px",
+                cursor: "pointer",
+                fontFamily: "'Georgia', serif",
+              }}>
+                {ex}"
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Results */}
+        {result && !result.error && (
+          <div>
+
+            {/* Dropped baluster notice */}
+            {result.dropped && (
+              <div style={{
+                background: "rgba(70,50,10,0.4)",
+                border: "1px solid #8B6914",
+                borderRadius: "10px",
+                padding: "12px 16px",
+                marginBottom: "16px",
+                display: "flex",
+                alignItems: "flex-start",
+                gap: "10px",
+              }}>
+                <span style={{ fontSize: "18px", flexShrink: 0 }}>⚖️</span>
+                <div style={{ fontSize: "13px", color: "#c9941a", lineHeight: 1.5 }}>
+                  <strong>Balanced layout applied</strong> — one baluster was dropped
+                  ({result.maxN} → {result.totalBalusters}) to give a better border margin of{" "}
+                  <strong>{toFractionString(result.borderDistance)}</strong> on each side.
+                </div>
+              </div>
+            )}
+
+            {/* Border warning if still outside range */}
+            {(result.borderTooTight || result.borderTooWide) && (
+              <div style={{
+                background: "rgba(80,50,10,0.3)",
+                border: "1px solid #a07020",
+                borderRadius: "10px",
+                padding: "12px 16px",
+                marginBottom: "16px",
+                display: "flex",
+                alignItems: "flex-start",
+                gap: "10px",
+              }}>
+                <span style={{ fontSize: "18px", flexShrink: 0 }}>⚠️</span>
+                <div style={{ fontSize: "13px", color: "#d4a040", lineHeight: 1.5 }}>
+                  {result.borderTooTight
+                    ? `Border margin of ${toFractionString(result.borderDistance)} is tighter than the ideal 1½" minimum — consider adjusting your rail length slightly.`
+                    : `Border margin of ${toFractionString(result.borderDistance)} is wider than the ideal 3½" maximum — consider adjusting your rail length slightly.`}
+                </div>
+              </div>
+            )}
+
+            {/* Code compliance */}
+            <div style={{
+              background: result.passesCode ? "rgba(34,85,34,0.25)" : "rgba(120,30,30,0.25)",
+              border: `1px solid ${result.passesCode ? "#4a8a4a" : "#8a3a3a"}`,
+              borderRadius: "10px",
+              padding: "14px 20px",
+              marginBottom: "20px",
+              display: "flex",
+              alignItems: "center",
+              gap: "12px",
+            }}>
+              <span style={{ fontSize: "22px" }}>{result.passesCode ? "✅" : "⚠️"}</span>
+              <div>
+                <div style={{ fontWeight: "bold", color: result.passesCode ? "#7dca7d" : "#e07070", fontSize: "14px" }}>
+                  {result.passesCode ? "Passes Code" : "Fails Code — Gap Too Wide"}
+                </div>
+                <div style={{ fontSize: "12px", color: "#8B8070", marginTop: "2px" }}>
+                  Clear gap: <strong style={{ color: "#f5e6c8" }}>{toFractionString(result.clearGap)}</strong> (max 4")
+                </div>
+              </div>
+            </div>
+
+            {/* Key numbers */}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "20px" }}>
+              {[
+                { label: "Number of Balusters", value: result.totalBalusters, big: true },
+                { label: "Border Margin (each side)", value: toFractionString(result.borderDistance), sub: `${result.borderDistance.toFixed(4)}"` },
+                { label: "Centre-to-Centre (fixed)", value: '4"' },
+                { label: "Clear Gap Between", value: toFractionString(result.clearGap), sub: `${result.clearGap.toFixed(3)}"` },
+              ].map(item => (
+                <div key={item.label} style={{
+                  background: item.big ? "rgba(139,105,20,0.2)" : "rgba(255,255,255,0.04)",
+                  border: `1px solid ${item.big ? "#8B6914" : "rgba(139,105,20,0.2)"}`,
+                  borderRadius: "10px",
+                  padding: "16px",
+                  textAlign: "center",
+                }}>
+                  <div style={{ fontSize: item.big ? "40px" : "22px", fontWeight: "bold", color: item.big ? "#c9941a" : "#f5e6c8", lineHeight: 1 }}>
+                    {item.value}
+                  </div>
+                  {item.sub && <div style={{ fontSize: "11px", color: "#8B8070", marginTop: "4px" }}>{item.sub}</div>}
+                  <div style={{ fontSize: "10px", letterSpacing: "1.5px", color: "#8B8070", textTransform: "uppercase", marginTop: "6px" }}>
+                    {item.label}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Visual diagram */}
+            <div style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(139,105,20,0.3)", borderRadius: "12px", padding: "20px", marginBottom: "20px" }}>
+              <div style={{ fontSize: "10px", letterSpacing: "3px", color: "#8B6914", textTransform: "uppercase", marginBottom: "16px", textAlign: "center" }}>
+                Visual Layout
+              </div>
+              <div style={{ position: "relative", height: "60px", marginBottom: "8px" }}>
+                <div style={{ position: "absolute", top: "28px", left: "0", right: "0", height: "4px", background: "#5a3e1b", borderRadius: "2px" }} />
+                {result.positions.map((pos, i) => (
+                  <div key={i} style={{
+                    position: "absolute",
+                    left: `${(pos / result.length) * 100}%`,
+                    top: "8px",
+                    transform: "translateX(-50%)",
+                    width: "8px",
+                    height: "44px",
+                    background: "#9aadbd",
+                    borderRadius: "2px",
+                    border: "1px solid #c5d5e0",
+                  }} />
+                ))}
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10px", color: "#8B8070" }}>
+                <span>|◀ {toFractionString(result.borderDistance)} ▶|</span>
+                <span>|◀ {toFractionString(result.borderDistance)} ▶|</span>
+              </div>
+            </div>
+
+            {/* Position list */}
+            <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(139,105,20,0.2)", borderRadius: "12px", padding: "20px" }}>
+              <div style={{ fontSize: "10px", letterSpacing: "3px", color: "#8B6914", textTransform: "uppercase", marginBottom: "14px" }}>
+                Centre Positions from Left Edge
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))", gap: "8px" }}>
+                {result.positions.map((pos, i) => (
+                  <div key={i} style={{
+                    background: "rgba(0,0,0,0.3)",
+                    border: "1px solid rgba(139,105,20,0.25)",
+                    borderRadius: "6px",
+                    padding: "8px 10px",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "6px",
+                  }}>
+                    <span style={{ fontSize: "10px", color: "#8B8070", flexShrink: 0 }}>#{i + 1}</span>
+                    <div style={{ textAlign: "right" }}>
+                      <div style={{ fontSize: "13px", color: "#f5e6c8", fontWeight: "bold" }}>{toFractionString(pos)}</div>
+                      <div style={{ fontSize: "10px", color: "#5a4a35" }}>{pos.toFixed(3)}"</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {result?.error && (
+          <div style={{ background: "rgba(120,30,30,0.3)", border: "1px solid #8a3a3a", borderRadius: "10px", padding: "16px", color: "#e07070", textAlign: "center" }}>
+            ⚠️ {result.error}
+          </div>
+        )}
+
+        {!rawInput && (
+          <div style={{ textAlign: "center", color: "#5a4a35", fontSize: "14px", marginTop: "8px" }}>
+            Enter your rail length above to calculate
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
