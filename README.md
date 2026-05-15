@@ -2,6 +2,10 @@
 
 A deck & railing baluster spacing calculator. Enter your rail length (supports fractions like `33 1/2`) and it calculates the number of balusters, border margins, and centre positions — with automatic balancing if the margins fall outside the ideal range.
 
+## Repository
+
+Source code lives at [github.com/anclist/baluster-calculator](https://github.com/anclist/baluster-calculator).
+
 ## Deploy to Vercel
 
 ### Option A — Vercel CLI (fastest)
