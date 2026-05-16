@@ -6,17 +6,7 @@ const MAX_CLEAR_GAP = 4;
 const MIN_BORDER = 1.5;
 const MAX_BORDER = 3.5;
 const IDEAL_BORDER = (MIN_BORDER + MAX_BORDER) / 2; // 2.5"
-
-function parseFractional(input) {
-  if (!input || !input.trim()) return NaN;
-  const str = input.trim();
-  if (/^[\d.]+$/.test(str)) return parseFloat(str);
-  const mixed = str.match(/^(\d+(?:\.\d+)?)\s*[-+\s]\s*(\d+)\s*\/\s*(\d+)$/);
-  if (mixed) return parseFloat(mixed[1]) + parseFloat(mixed[2]) / parseFloat(mixed[3]);
-  const frac = str.match(/^(\d+)\s*\/\s*(\d+)$/);
-  if (frac) return parseFloat(frac[1]) / parseFloat(frac[2]);
-  return NaN;
-}
+const DENOMINATOR_OPTIONS = [2, 4, 8, 16, 32];
 
 function toFractionString(val) {
   const denominators = [2, 4, 8, 16, 32];
@@ -121,13 +111,59 @@ function calcResult(length) {
 }
 
 export default function BalusterCalculator() {
-  const [rawInput, setRawInput] = useState("");
+  const [entryMode, setEntryMode] = useState("fraction");
+  const [decimalInput, setDecimalInput] = useState("");
+  const [wholeInput, setWholeInput] = useState("");
+  const [numeratorInput, setNumeratorInput] = useState("");
+  const [denominatorInput, setDenominatorInput] = useState("2");
 
-  const parsed = useMemo(() => parseFractional(rawInput), [rawInput]);
-  const isValidInput = !isNaN(parsed) && parsed > 0;
+  const { parsed, inputError, hasInput } = useMemo(() => {
+    if (entryMode === "decimal") {
+      const value = decimalInput.trim();
+      if (!value) return { parsed: NaN, inputError: "", hasInput: false };
+      if (!/^\d*\.?\d*$/.test(value)) {
+        return { parsed: NaN, inputError: "Use digits and a decimal point only.", hasInput: true };
+      }
+
+      const parsedValue = parseFloat(value);
+      if (!isFinite(parsedValue) || parsedValue <= 0) {
+        return { parsed: NaN, inputError: "Enter a decimal value greater than 0.", hasInput: true };
+      }
+      return { parsed: parsedValue, inputError: "", hasInput: true };
+    }
+
+    const whole = wholeInput.trim();
+    const numerator = numeratorInput.trim();
+    const hasFractionInput = whole !== "" || numerator !== "";
+    if (!hasFractionInput) return { parsed: NaN, inputError: "", hasInput: false };
+
+    if ((whole && !/^\d+$/.test(whole)) || (numerator && !/^\d+$/.test(numerator))) {
+      return { parsed: NaN, inputError: "Whole inches and numerator must be whole numbers.", hasInput: true };
+    }
+
+    const denominator = Number(denominatorInput);
+    if (!DENOMINATOR_OPTIONS.includes(denominator)) {
+      return { parsed: NaN, inputError: "Invalid denominator selected.", hasInput: true };
+    }
+
+    const wholeValue = whole ? Number(whole) : 0;
+    const numeratorValue = numerator ? Number(numerator) : 0;
+    if (numeratorValue >= denominator && numeratorValue !== 0) {
+      return { parsed: NaN, inputError: "Numerator must be less than denominator.", hasInput: true };
+    }
+
+    const parsedValue = wholeValue + numeratorValue / denominator;
+    if (!isFinite(parsedValue) || parsedValue <= 0) {
+      return { parsed: NaN, inputError: "Enter a value greater than 0.", hasInput: true };
+    }
+
+    return { parsed: parsedValue, inputError: "", hasInput: true };
+  }, [entryMode, decimalInput, wholeInput, numeratorInput, denominatorInput]);
+
+  const isValidInput = hasInput && !inputError && !isNaN(parsed) && parsed > 0;
   const result = useMemo(() => isValidInput ? calcResult(parsed) : null, [parsed, isValidInput]);
 
-  const inputBorderColor = rawInput
+  const inputBorderColor = hasInput
     ? isValidInput ? "#8B6914" : "#8a3a3a"
     : "#8B6914";
 
@@ -173,44 +209,175 @@ export default function BalusterCalculator() {
           <label style={{ display: "block", fontSize: "11px", letterSpacing: "3px", color: "#8B6914", textTransform: "uppercase", marginBottom: "12px" }}>
             Total Rail Length (inches)
           </label>
-          <input
-            type="text"
-            inputMode="decimal"
-            value={rawInput}
-            onChange={e => setRawInput(e.target.value)}
-            placeholder='e.g. 33 1/2 or 96'
-            style={{
-              width: "100%",
-              background: "rgba(0,0,0,0.4)",
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginBottom: "14px" }}>
+            {[
+              { id: "fraction", label: "Fraction Mode" },
+              { id: "decimal", label: "Decimal Mode" },
+            ].map(mode => (
+              <button
+                key={mode.id}
+                onClick={() => setEntryMode(mode.id)}
+                style={{
+                  background: entryMode === mode.id ? "rgba(139,105,20,0.32)" : "rgba(139,105,20,0.1)",
+                  border: `1px solid ${entryMode === mode.id ? "#8B6914" : "rgba(139,105,20,0.25)"}`,
+                  borderRadius: "8px",
+                  color: entryMode === mode.id ? "#f5e6c8" : "#c9941a",
+                  fontSize: "12px",
+                  letterSpacing: "1px",
+                  padding: "10px 12px",
+                  cursor: "pointer",
+                  fontFamily: "'Georgia', serif",
+                }}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+
+          {entryMode === "decimal" ? (
+            <input
+              type="text"
+              inputMode="decimal"
+              value={decimalInput}
+              onChange={e => setDecimalInput(e.target.value)}
+              placeholder='e.g. 96 or 47.75'
+              style={{
+                width: "100%",
+                background: "rgba(0,0,0,0.4)",
+                border: `2px solid ${inputBorderColor}`,
+                borderRadius: "8px",
+                color: "#f5e6c8",
+                fontSize: "28px",
+                padding: "14px 16px",
+                outline: "none",
+                fontFamily: "'Georgia', serif",
+                boxSizing: "border-box",
+                textAlign: "center",
+                letterSpacing: "2px",
+                transition: "border-color 0.2s",
+              }}
+            />
+          ) : (
+            <div style={{
               border: `2px solid ${inputBorderColor}`,
               borderRadius: "8px",
-              color: "#f5e6c8",
-              fontSize: "28px",
-              padding: "14px 16px",
-              outline: "none",
-              fontFamily: "'Georgia', serif",
-              boxSizing: "border-box",
-              textAlign: "center",
-              letterSpacing: "2px",
-              transition: "border-color 0.2s",
-            }}
-          />
+              padding: "12px",
+              background: "rgba(0,0,0,0.35)",
+            }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr auto 1fr", gap: "8px", alignItems: "center" }}>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={wholeInput}
+                  onChange={e => setWholeInput(e.target.value)}
+                  placeholder="Whole"
+                  style={{
+                    width: "100%",
+                    background: "rgba(0,0,0,0.25)",
+                    border: "1px solid rgba(139,105,20,0.35)",
+                    borderRadius: "6px",
+                    color: "#f5e6c8",
+                    fontSize: "18px",
+                    padding: "10px 8px",
+                    outline: "none",
+                    textAlign: "center",
+                    fontFamily: "'Georgia', serif",
+                    boxSizing: "border-box",
+                  }}
+                />
+                <span style={{ color: "#8B8070", fontSize: "16px" }}>+</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={numeratorInput}
+                  onChange={e => setNumeratorInput(e.target.value)}
+                  placeholder="Num"
+                  style={{
+                    width: "100%",
+                    background: "rgba(0,0,0,0.25)",
+                    border: "1px solid rgba(139,105,20,0.35)",
+                    borderRadius: "6px",
+                    color: "#f5e6c8",
+                    fontSize: "18px",
+                    padding: "10px 8px",
+                    outline: "none",
+                    textAlign: "center",
+                    fontFamily: "'Georgia', serif",
+                    boxSizing: "border-box",
+                  }}
+                />
+                <span style={{ color: "#8B8070", fontSize: "16px" }}>/</span>
+                <select
+                  value={denominatorInput}
+                  onChange={e => setDenominatorInput(e.target.value)}
+                  style={{
+                    width: "100%",
+                    background: "rgba(0,0,0,0.25)",
+                    border: "1px solid rgba(139,105,20,0.35)",
+                    borderRadius: "6px",
+                    color: "#f5e6c8",
+                    fontSize: "18px",
+                    padding: "10px 8px",
+                    outline: "none",
+                    textAlign: "center",
+                    fontFamily: "'Georgia', serif",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  {DENOMINATOR_OPTIONS.map(d => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div style={{ textAlign: "center", marginTop: "8px", color: "#8B8070", fontSize: "11px", letterSpacing: "1px" }}>
+                Whole inches + fractional inches
+              </div>
+            </div>
+          )}
+
           <div style={{ textAlign: "center", marginTop: "10px", minHeight: "20px" }}>
-            {rawInput && isValidInput && (
+            {hasInput && isValidInput && (
               <span style={{ color: "#8B8070", fontSize: "13px" }}>
                 = <strong style={{ color: "#c9941a" }}>{parsed.toFixed(4)}"</strong>
                 &nbsp;({inchesToFeetInches(parsed)})
               </span>
             )}
-            {rawInput && !isValidInput && (
+            {hasInput && !isValidInput && (
               <span style={{ color: "#e07070", fontSize: "12px" }}>
-                ⚠ Try: 33 1/2 · 33-1/2 · 3/4 · 96 · 47.5
+                ⚠ {inputError}
               </span>
             )}
           </div>
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "center", marginTop: "14px" }}>
-            {["33 1/2", "47 3/4", "96", "120 1/8"].map(ex => (
-              <button key={ex} onClick={() => setRawInput(ex)} style={{
+            {(entryMode === "fraction"
+              ? [
+                  { label: "33 1/2", whole: "33", numerator: "1", denominator: "2" },
+                  { label: "47 3/4", whole: "47", numerator: "3", denominator: "4" },
+                  { label: "96", whole: "96", numerator: "0", denominator: "2" },
+                  { label: "120 1/8", whole: "120", numerator: "1", denominator: "8" },
+                ]
+              : [
+                  { label: "33.5", decimal: "33.5" },
+                  { label: "47.75", decimal: "47.75" },
+                  { label: "96", decimal: "96" },
+                  { label: "120.125", decimal: "120.125" },
+                ]
+            ).map(ex => (
+              <button
+                key={ex.label}
+                onClick={() => {
+                  if (entryMode === "fraction") {
+                    setWholeInput(ex.whole);
+                    setNumeratorInput(ex.numerator);
+                    setDenominatorInput(ex.denominator);
+                  } else {
+                    setDecimalInput(ex.decimal);
+                  }
+                }}
+                style={{
                 background: "rgba(139,105,20,0.15)",
                 border: "1px solid rgba(139,105,20,0.35)",
                 borderRadius: "20px",
@@ -220,7 +387,7 @@ export default function BalusterCalculator() {
                 cursor: "pointer",
                 fontFamily: "'Georgia', serif",
               }}>
-                {ex}"
+                {ex.label}"
               </button>
             ))}
           </div>
@@ -382,7 +549,7 @@ export default function BalusterCalculator() {
           </div>
         )}
 
-        {!rawInput && (
+        {!hasInput && (
           <div style={{ textAlign: "center", color: "#5a4a35", fontSize: "14px", marginTop: "8px" }}>
             Enter your rail length above to calculate
           </div>
